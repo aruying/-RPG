@@ -197,6 +197,50 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 30; }
 .fade.go { opacity: 1; transition: opacity 2s linear; pointer-events: auto; }
 
+/* ---- マップ選択(ゲーム設定) ---- */
+.maplist { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
+.mapopt { display: flex; align-items: center; gap: 10px; text-align: left; font: inherit; font-weight: 700; color: var(--text); background: #0d1124; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; cursor: pointer; }
+.mapopt.on { background: #3a2a10; border-color: var(--accent); }
+.mapopt:hover { filter: brightness(1.2); }
+.mapthumb { width: 54px; height: 54px; border-radius: 6px; image-rendering: pixelated; flex: none; border: 1px solid rgba(255,255,255,.25); }
+
+/* ---- マップエディター ---- */
+#editor { background: #0b0e1e; display: none; flex-direction: column; }
+#editor.active { display: flex; }
+.ed-top { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
+.ed-name { width: 200px; padding: 6px 10px; }
+.ed-msg { font-size: 13px; font-weight: 700; min-height: 18px; }
+.ed-msg.ok { color: var(--ok); } .ed-msg.err { color: #ff8a9a; }
+.ed-hint { margin-left: auto; font-size: 12px; color: var(--muted); }
+.ed-body { flex: 1; display: flex; min-height: 0; }
+.ed-left { width: 210px; flex: none; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 8px; }
+.ed-right { width: 250px; flex: none; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); padding: 10px; font-size: 13px; }
+.ed-center { flex: 1; position: relative; min-width: 0; background: #05060c; }
+#edCv { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.ed-info { position: absolute; left: 8px; bottom: 6px; background: rgba(10,12,28,.8); padding: 3px 10px; border-radius: 6px; font-size: 12px; pointer-events: none; }
+.ed-grp { font-size: 12px; letter-spacing: .15em; color: var(--accent); margin: 10px 2px 4px; }
+.ed-tool { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; font: inherit; font-size: 14px; font-weight: 700; color: var(--text); background: #0d1124; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; margin-bottom: 4px; cursor: pointer; }
+.ed-tool:hover { filter: brightness(1.25); }
+.ed-tool.on { border-color: var(--accent); background: #3a2a10; }
+.ed-sw { width: 22px; height: 22px; border-radius: 5px; border: 1px solid rgba(255,255,255,.4); flex: none; }
+.ed-tool small { display: block; font-weight: 400; font-size: 10px; color: var(--muted); }
+.ed-right h4 { margin: 14px 0 6px; color: var(--accent); font-size: 13px; letter-spacing: .1em; }
+.ed-right h4:first-child { margin-top: 0; }
+.ed-right .btn { width: 100%; margin-bottom: 6px; }
+.ed-right input[type=range] { width: 100%; accent-color: var(--accent); }
+.ed-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+.ed-row input[type=number] { width: 70px; padding: 5px 8px; }
+.ed-seg { display: flex; gap: 6px; }
+.ed-seg button { flex: 1; font: inherit; font-weight: 700; padding: 6px; border-radius: 8px; border: 1px solid var(--line); background: #0d1124; color: var(--text); cursor: pointer; }
+.ed-seg button.on { background: var(--accent); color: #2a1500; border-color: #ffd08a; }
+.ed-count { font-weight: 800; } .ed-count.bad { color: #ff8a9a; } .ed-count.good { color: var(--ok); }
+.ed-saved { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; background: #0d1124; border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
+.ed-saved canvas { width: 40px; height: 40px; border-radius: 4px; image-rendering: pixelated; flex: none; cursor: pointer; }
+.ed-saved .nm { flex: 1; font-weight: 700; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-saved button { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 16px; }
+.ed-saved button:hover { color: #ff8a9a; }
+@media (max-width: 900px) { .ed-left { width: 150px; } .ed-right { width: 190px; } .ed-hint { display: none; } }
+
 /* ---- 結果 ---- */
 #result { background: radial-gradient(900px 600px at 50% 20%, #2b2f6a, transparent 70%), #000; overflow-y: auto; }
 .result-inner { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 30px 16px; text-align: center; }

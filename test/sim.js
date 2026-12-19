@@ -67,7 +67,7 @@ const run = (r, sec) => { for (let i = 0; i < sec / DT; i++) r.tick(); };
   assert(q.items.length <= 6, 'アイテム6つまで');
   q.gold = 99; r.buy(q, 'cross'); assert(!q.weapons.includes('cross'), 'アイテム欄が満杯だと取引不可');
   // 占い
-  const t = ps[2]; const tb = Shared.MAP.blocks[t.color];
+  const t = ps[2]; const tb = r.map.blocks[t.color];
   const u = ps[3]; u.x = tb.cx; u.y = tb.cy; u.items = [{ id: 'crystal', n: 1 }];
   r.useItem(u, 0); assert(Object.keys(u.notes).length === 1 && u.items.length === 0);
   console.log('ok: 占い', u.notes);
@@ -80,7 +80,7 @@ const run = (r, sec) => { for (let i = 0; i < sec / DT; i++) r.tick(); };
   const fox = ps.find((x) => x.role === 'fox');
   if (fox) assert.equal(r.isInvincible(fox), true, '狐は夜無敵');
   // ゾンビ攻撃
-  const z = r.zombies[0]; const v = ps[5]; v.x = z.x + 0.5; v.y = z.y; if (Shared.collides(v.x, v.y, 0.35)) { v.x = z.x; }
+  const z = r.zombies[0]; const v = ps[5]; v.x = z.x + 0.5; v.y = z.y; if (r.world.collides(v.x, v.y, 0.35)) { v.x = z.x; }
   const hp0 = v.hp; run(r, 1.5); assert(v.hp < hp0 || r.zombies.length, 'ゾンビが殴る'); console.log('ok: zombie dmg', hp0, '->', v.hp);
   // 朝へ(ゾンビ消滅・回復)
   v.hp = 3; r.zombies = []; r.phaseEnd = r.now + 2; run(r, 0.1); r.zombies = []; v.hp = 3; run(r, 2.2); assert.equal(r.phase, 'morning'); assert.equal(r.day, 2); assert.equal(r.zombies.length, 0); assert.equal(v.hp, 8, '夜→朝でHP+5');
@@ -116,8 +116,8 @@ const run = (r, sec) => { for (let i = 0; i < sec / DT; i++) r.tick(); };
   const c = ps[2], d = ps[3]; c.x = 106; c.y = 130; d.x = 116; d.y = 130; c.aim = 0; d.hp = 10; d.role = 'citizen';
   c.weapons = ['bow', null, null]; c.slot = 0; c.items = [{ id: 'arrow', n: 2 }];
   r.attack(c, 'down', 0); assert.equal(d.alive, true); r.attack(c, 'up', 0); assert.equal(d.alive, false, '弓は離した瞬間に発射'); assert.equal(c.items[0].n, 1);
-  // 弓の射程外
-  const e = ps[4]; e.x = 123.5; e.y = 130; e.hp = 10; c.x = 106; c.y = 130; run(r, 1); r.attack(c, 'down', 0); r.attack(c, 'up', 0); assert.equal(e.alive, true, '射程15m超えは当たらない');
+  // 弓は30m届く(旧15m+15m)
+  const e = ps[4]; e.x = 125; e.y = 130; e.hp = 10; c.x = 100; c.y = 130; run(r, 1); c.items = [{ id: 'arrow', n: 2 }]; r.attack(c, 'down', 0); r.attack(c, 'up', 0); assert.equal(e.alive, false, '弓は25m先にも届く');
   // スタン
   const f = ps[5]; f.x = 118; f.y = 130; c.x = 106; c.y = 130; e.x = 20; e.y = 20; c.weapons = ['stun', null, null]; run(r, 1.2); r.attack(c, 'down', 0);
   assert(f.stunUntil > r.now + 2.5, 'スタン3秒');
@@ -125,6 +125,47 @@ const run = (r, sec) => { for (let i = 0; i < sec / DT; i++) r.tick(); };
   const g = ps[4]; g.role = 'fox'; g.alive = true; g.hp = 10; g.x = 120; g.y = 115;
   const h = ps[3]; h.alive = true; h.hp = 10; h.x = 119; h.y = 115; h.aim = 0; h.weapons = ['cross', null, null]; h.slot = 0; h.stunUntil = 0; h.atkReadyAt = 0;
   r.phase = 'night'; r.attack(h, 'down', 0); assert.equal(g.alive, false, '十字架は夜の狐も倒す'); assert.equal(h.weapons[0], null);
-  console.log('ok: 武器');
+    console.log('ok: 武器');
+
+  // 近接の距離: 素手 3.7m / 武器 4.0m
+  {
+    const a2 = ps[0], b2 = ps[1]; a2.alive = true; b2.alive = true; b2.hp = 10; a2.stunUntil = 0; a2.atkReadyAt = 0; a2.weapons = [null, null, null]; a2.slot = 0;
+    r.phase = 'morning'; a2.x = 120; a2.y = 120; a2.aim = 0; b2.x = 123.4; b2.y = 120; run(r, 1);
+    r.attack(a2, 'down', 0); assert.equal(b2.hp, 9, '素手は3.4m先に届く');
+    b2.x = 124.2; a2.atkReadyAt = 0; run(r, 1); r.attack(a2, 'down', 0); assert.equal(b2.hp, 9, '素手は4.2m先には届かない');
+  }
 }
 console.log('ALL PASSED');
+
+// ---- 4. 自作マップ・ブッシュ ----
+{
+  const S = Shared, T = S.T;
+  const g = new Array(250 * 250).fill(S.idToChar(T.GRASS)).join('');
+  const oArr = new Array(250 * 250).fill('a');
+  // (60..62, 125..127) に3x3のブッシュ
+  for (let y = 125; y <= 127; y++) for (let x = 60; x <= 62; x++) oArr[y * 250 + x] = S.idToChar(T.BUSH);
+  const data = { name: 'テスト', g: S.rleEncode(g), o: S.rleEncode(oArr.join('')), d: [[10, 10], [200, 30], [30, 220], [220, 220]] };
+  const { r, logs, ps } = setup(5);
+  r.chooseMap(ps[1], data); assert.equal(r.customData, null, 'ホスト以外は変更できない');
+  r.chooseMap(ps[0], { ...data, d: [[10, 10]] }); assert.equal(r.customData, null, '売人3体未満は拒否');
+  assert(logs[0].some((m) => m.t === 'mapResult' && m.ok === false));
+  r.chooseMap(ps[0], data); assert(r.customData); assert.equal(r.roomInfo().map.name, 'テスト');
+  r.start(ps[0]);
+  assert(logs[2].some((m) => m.t === 'mapData' && m.data && m.data.name === 'テスト'), '全員にマップが配られる');
+  ps.forEach((p) => r.roleDone(p)); r.tick(); run(r, 5.2);
+  assert.equal(r.map.dealers.length, 4);
+  const a = ps[0], b = ps[1];
+  a.x = 61.5; a.y = 126.5; b.x = 70; b.y = 126.5;
+  logs[1].length = 0; logs[0].length = 0; run(r, 0.2);
+  const seeB = (lg) => { const sn = lg.filter((m) => m.t === 's').pop(); return sn && sn.pl.some((q) => q.i === b.id); };
+  const seeA = (lg) => { const sn = lg.filter((m) => m.t === 's').pop(); return sn && sn.pl.some((q) => q.i === a.id); };
+  assert.equal(seeA(logs[1]), false, 'ブッシュの中のAはBから見えない');
+  b.x = 62.5; b.y = 125.5; logs[0].length = 0; logs[1].length = 0; run(r, 0.2);
+  assert.equal(seeA(logs[1]), true, '同じブッシュに入れば見える');
+  assert.equal(seeB(logs[0]), true);
+  // 水の上は歩けないが弾は通る
+  const w = r.world; assert.equal(w.isSolidTile(0, 5), true);
+  r.chooseMap(ps[0], null); assert(r.customData, 'ゲーム中はマップを変更できない(ロビーのみ)');
+  console.log('ok: 自作マップ・ブッシュ');
+}
+console.log('ALL PASSED (maps)');

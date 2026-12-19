@@ -18,6 +18,7 @@
       <button class="btn big primary" id="btnCreate">ルームを作成</button>
       <button class="btn big" id="btnJoin">ルームに参加</button>
       <button class="btn big ghost" id="btnRules">ルール説明</button>
+      <button class="btn big ghost" id="btnMapEdit">MAPを作成</button>
     </div>
     <div id="homeMsg" class="home-msg"></div>
   </div>
@@ -99,6 +100,23 @@
   <div id="fade" class="fade"></div>
 </section>
 
+<!-- マップエディター -->
+<section id="editor" class="screen">
+  <div class="ed-top">
+    <button id="edBack" class="btn small ghost">← ホームへ</button>
+    <input id="edName" class="text-input ed-name" maxlength="16" placeholder="マップ名" spellcheck="false">
+    <button id="edSave" class="btn small primary">保存</button>
+    <button id="edUndo" class="btn small">元に戻す (Ctrl+Z)</button>
+    <span id="edMsg" class="ed-msg"></span>
+    <span class="ed-hint">ホイール: 拡大縮小 / 右ドラッグ または Space+ドラッグ: 移動</span>
+  </div>
+  <div class="ed-body">
+    <div class="ed-left" id="edPalette"></div>
+    <div class="ed-center"><canvas id="edCv"></canvas><div id="edInfo" class="ed-info"></div></div>
+    <div class="ed-right" id="edRight"></div>
+  </div>
+</section>
+
 <!-- 結果 -->
 <section id="result" class="screen">
   <div class="result-inner">
@@ -150,7 +168,9 @@
 
 <script src="config.js"></script>
 <script src="shared.js"></script>
+<script src="mapstore.js"></script>
 <script src="client.js"></script>
 <script src="game.js"></script>
+<script src="editor.js"></script>
 </body>
 </html>

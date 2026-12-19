@@ -1,11 +1,11 @@
 'use strict';
 const Shared = require('../public/shared.js');
-const { COLORS, CONST, ITEMS, WEAPONS, MAP } = Shared;
+const { COLORS, CONST, ITEMS, WEAPONS } = Shared;
 
 const TICK = 30;
 const DT = 1 / TICK;
 const SNAP_EVERY = 2;
-const VX = 31, VY = 19; // 送信範囲(画面48x27より少し広め)
+const VX = 36, VY = 21; // 送信範囲(画面64x36より少し広め)
 
 const round2 = (v) => Math.round(v * 100) / 100;
 const dist2 = (a, b) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
@@ -31,6 +31,9 @@ class Room {
     this.nextId = 1;
     this.hostId = null;
     this.settings = { morning: 120, night: 180, wolves: 1, mads: 0, fox: true };
+    this.customData = null; // 自作マップの保存データ(nullなら標準マップ)
+    this.map = Shared.DEFAULT_MAP;
+    this.world = Shared.makeWorld(this.map);
     this.resetGameState();
     this.phase = 'lobby';
     this.emptySince = null;
@@ -85,6 +88,7 @@ class Room {
       code: this.code, phase: this.phase, hostId: this.hostId,
       players: [...this.players.values()].map((p) => ({ id: p.id, name: p.name, color: p.color, connected: p.connected })),
       settings: this.settings, limits: lim,
+      map: { name: this.map.name, custom: !!this.customData },
     };
   }
 
@@ -110,6 +114,21 @@ class Room {
     if ('wolves' in s) st.wolves = num(s.wolves, 1, 4, st.wolves);
     if ('mads' in s) st.mads = num(s.mads, 0, 3, st.mads);
     if ('fox' in s) st.fox = !!s.fox;
+    this.broadcastRoom();
+  }
+
+  // ホストがマップを選ぶ(data=null で標準マップ)
+  chooseMap(p, data) {
+    if (p.id !== this.hostId || this.phase !== 'lobby') return;
+    if (!data) {
+      this.customData = null; this.map = Shared.DEFAULT_MAP;
+    } else {
+      const r = Shared.buildCustomMap(data);
+      if (!r.ok) { this.send(p, { t: 'mapResult', ok: false, error: r.error }); return; }
+      this.customData = data; this.map = r.map;
+    }
+    this.world = Shared.makeWorld(this.map);
+    this.send(p, { t: 'mapResult', ok: true, name: this.map.name });
     this.broadcastRoom();
   }
 
@@ -158,15 +177,17 @@ class Room {
       q.aim = 0; q.input = { mx: 0, my: 0, dash: false };
       q.stunUntil = 0; q.invisUntil = 0; q.gpsUntil = 0; q.infStamUntil = 0; q.protectNight = -1;
       q.lastDash = -99; q.atkReadyAt = 0; q.charging = false; q.roleDone = false; q.notes = {};
-      const b = MAP.blocks[q.color];
+      const b = this.map.blocks[q.color];
       q.x = b.cx; q.y = b.cy;
       q.lastSeq = 0;
     }
     this.phase = 'roles';
     this.phaseEnd = this.now + CONST.ROLE_TIME;
-    for (const q of this.players.values()) this.sendRole(q);
+    for (const q of this.players.values()) { this.sendMap(q); this.sendRole(q); }
     this.broadcastRoom();
   }
+
+  sendMap(q) { this.send(q, { t: 'mapData', data: this.customData }); }
 
   sendRole(q) {
     this.send(q, { t: 'roles', role: q.role, left: Math.max(0, this.phaseEnd - this.now), total: this.players.size, done: [...this.players.values()].filter((x) => x.roleDone).length });
@@ -206,8 +227,8 @@ class Room {
     const alive = [...this.players.values()].filter((p) => p.alive);
     for (let i = 0; i < count; i++) {
       for (let tries = 0; tries < 25; tries++) {
-        const x = 2 + Math.random() * (Shared.W - 4), y = 2 + Math.random() * (Shared.H - 4);
-        if (Shared.collides(x, y, 0.4)) continue;
+        const x = 2 + Math.random() * (this.map.W - 4), y = 2 + Math.random() * (this.map.H - 4);
+        if (this.world.collides(x, y, 0.4)) continue;
         if (alive.some((p) => dist2(p, { x, y }) < 15 * 15)) continue;
         this.zombies.push({ id: this.nextEntity++, x, y, hp: CONST.ZOMBIE.HP, a: Math.random() * 6.28, hitAt: 0, stunUntil: 0, thinkAt: Math.random() * 0.3, target: null, wander: Math.random() * 6.28, wanderUntil: 0, blockedT: 0 });
         break;
@@ -260,7 +281,7 @@ class Room {
     if (!p.alive) {
       const m = p.input;
       const len = Math.hypot(m.mx, m.my);
-      if (len > 0.01) Shared.slide(p, (m.mx / len) * CONST.GHOST_SPEED * DT, (m.my / len) * CONST.GHOST_SPEED * DT, CONST.RADIUS);
+      if (len > 0.01) this.world.slide(p, (m.mx / len) * CONST.GHOST_SPEED * DT, (m.my / len) * CONST.GHOST_SPEED * DT, CONST.RADIUS);
       return;
     }
     const stunned = p.stunUntil > now;
@@ -276,7 +297,7 @@ class Room {
     } else if (now - p.lastDash >= CONST.REGEN_DELAY) {
       p.stam = Math.min(CONST.STAM, p.stam + CONST.REGEN_RATE * DT);
     }
-    if (moving) Shared.slide(p, (m.mx / len) * speed * DT, (m.my / len) * speed * DT, CONST.RADIUS);
+    if (moving) this.world.slide(p, (m.mx / len) * speed * DT, (m.my / len) * speed * DT, CONST.RADIUS);
   }
 
   nearestTarget(p, range, arcCos, ang) {
@@ -298,7 +319,7 @@ class Room {
 
   // 直線攻撃の当たり判定 (最初に当たった対象を返す)
   rayTarget(p, ang, maxLen) {
-    const len = Shared.rayLength(p.x, p.y, ang, maxLen);
+    const len = this.world.rayLength(p.x, p.y, ang, maxLen);
     const sx = Math.cos(ang), sy = Math.sin(ang);
     let best = null, bt = len + 1;
     const test = (e, isZ) => {
@@ -340,7 +361,7 @@ class Room {
   }
 
   fireRay(p, kind) {
-    const { target, len } = this.rayTarget(p, p.aim, CONST.RANGED);
+    const { target, len } = this.rayTarget(p, p.aim, kind === 'bow' ? CONST.BOW_RANGE : CONST.STUN_RANGE);
     this.fx.push({ k: 'shot', w: kind, x1: round2(p.x), y1: round2(p.y), x2: round2(p.x + Math.cos(p.aim) * len), y2: round2(p.y + Math.sin(p.aim) * len) });
     if (!target) return;
     const { e, isZ } = target;
@@ -354,7 +375,7 @@ class Room {
 
   melee(p, w) {
     const now = this.now;
-    const range = w ? 2.0 : 1.7;
+    const range = w ? CONST.MELEE_WEAPON : CONST.MELEE_FIST;
     p.atkReadyAt = now + (w ? 0.8 : 0.6);
     this.fx.push({ k: 'swing', x: round2(p.x), y: round2(p.y), a: round2(p.aim), r: range, w: w || 'fist' });
     const t = this.nearestTarget(p, range, 0.5, p.aim);
@@ -401,7 +422,7 @@ class Room {
     const spill = (kind, extra) => {
       const a = Math.random() * 6.28, r = 0.4 + Math.random() * 0.8;
       let x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r;
-      if (Shared.collides(x, y, 0.2)) { x = p.x; y = p.y; }
+      if (this.world.collides(x, y, 0.2)) { x = p.x; y = p.y; }
       this.drops.push({ id: this.nextEntity++, kind, x: round2(x), y: round2(y), ...extra });
     };
     if (p.gold > 0) { spill('gold', { amount: p.gold }); p.gold = 0; }
@@ -459,6 +480,7 @@ class Room {
         for (const p of targets) {
           if (p.invisUntil > now) continue;
           const d = dist2(z, p);
+          if (d > 9 && this.world.isBush(p.x, p.y)) continue; // ブッシュの中は近づかないと気づかれない
           if (d < bd) { bd = d; best = p; }
         }
         z.target = best;
@@ -491,7 +513,7 @@ class Room {
       for (const off of tryAngles) {
         const a = base + off;
         const nx = z.x + Math.cos(a) * step, ny = z.y + Math.sin(a) * step;
-        if (!Shared.collides(nx, ny, 0.35)) { z.x = nx; z.y = ny; moved = true; if (off === 0) z.blockedT = Math.max(0, z.blockedT - DT); break; }
+        if (!this.world.collides(nx, ny, 0.35)) { z.x = nx; z.y = ny; moved = true; if (off === 0) z.blockedT = Math.max(0, z.blockedT - DT); break; }
       }
       if (!moved || (Math.abs(z.x - px) + Math.abs(z.y - py)) < step * 0.3) {
         z.blockedT = 0.6; z.sideDir = (Math.random() < 0.5 ? 1 : -1) * 1.4;
@@ -508,7 +530,7 @@ class Room {
   }
 
   nearDealer(p) {
-    return MAP.dealers.some((d) => dist2(p, d) <= CONST.DEALER_RANGE * CONST.DEALER_RANGE);
+    return this.map.dealers.some((d) => dist2(p, d) <= CONST.DEALER_RANGE * CONST.DEALER_RANGE);
   }
 
   inGame() { return this.phase === 'morning' || this.phase === 'night'; }
@@ -545,7 +567,7 @@ class Room {
     const def = ITEMS[it.id];
     const now = this.now;
     const ownerOfBlock = () => {
-      const bi = Shared.blockAt(p.x, p.y);
+      const bi = this.world.blockAt(p.x, p.y);
       if (bi < 0) { this.toast(p, 'イメージカラーブロックの上で使用してください', 'warn'); return null; }
       const owner = [...this.players.values()].find((q) => q.color === bi);
       if (!owner) { this.toast(p, 'このブロックの持ち主はいません', 'warn'); return null; }
@@ -647,8 +669,11 @@ class Room {
       if (!p.connected) continue;
       const near = (e) => Math.abs(e.x - p.x) <= VX && Math.abs(e.y - p.y) <= VY;
       const others = [];
+      const meInBush = p.alive && this.world.isBush(p.x, p.y);
       for (const q of this.players.values()) {
         if (q === p || !q.alive || q.invisUntil > now || !near(q)) continue;
+        // ブッシュの中の人は、同じブッシュ(近く)に入っている人にしか見えない
+        if (this.world.isBush(q.x, q.y) && !(meInBush && dist2(p, q) <= 16)) continue;
         others.push({ i: q.id, x: round2(q.x), y: round2(q.y), a: round2(q.aim), hp: round2(q.hp), w: q.weapons[q.slot] || '', st: q.stunUntil > now ? 1 : 0, ch: q.charging ? 1 : 0 });
       }
       const gps = p.gpsUntil > now

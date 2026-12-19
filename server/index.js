@@ -25,7 +25,7 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const wss = new WebSocketServer({ server, maxPayload: 4096 });
+const wss = new WebSocketServer({ server, maxPayload: 700000 });
 const rooms = new Map();
 
 function newCode() {
@@ -79,6 +79,7 @@ wss.on('connection', (ws) => {
         if (!p) return ws.send(JSON.stringify({ t: 'resumeFail' }));
         if (p.ws && p.ws !== ws && p.ws.readyState === 1) { try { p.ws.close(); } catch (e) { /* */ } }
         attach(r, p);
+        if (r.phase !== 'lobby') r.sendMap(p);
         if (r.phase === 'roles') r.sendRole(p);
         if (r.phase === 'ended' && r.result) r.send(p, { t: 'end', fadeMs: 0, result: r.result });
         return;
@@ -90,6 +91,7 @@ wss.on('connection', (ws) => {
       case 'setName': r.setName(p, m.name); break;
       case 'setColor': r.setColor(p, m.color); break;
       case 'settings': r.setSettings(p, m.s); break;
+      case 'setMap': r.chooseMap(p, m.map || null); break;
       case 'start': r.start(p); break;
       case 'roleDone': r.roleDone(p); break;
       case 'in': {

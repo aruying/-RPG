@@ -1,7 +1,9 @@
 /* ゲーム画面: 描画 / 入力 / HUD */
 (() => {
   'use strict';
-  const S = window.Shared, App = window.App, C = S.CONST, MAP = S.MAP, T = S.T;
+  const S = window.Shared, App = window.App, C = S.CONST, T = S.T;
+  let MAP = S.DEFAULT_MAP; // いま遊んでいるマップ(部屋の設定で切り替わる)
+  let world = S.makeWorld(MAP);
   const $ = (id) => document.getElementById(id);
   const esc = App.esc;
   const cv = $('cv'), ctx = cv.getContext('2d');
@@ -26,16 +28,23 @@
 
   // ---------- 全体マップ(事前描画) ----------
   const base = document.createElement('canvas'); base.width = 250; base.height = 250;
-  (function buildBase() {
+  const MINI_COL = {
+    [T.ROAD]: [58, 61, 74], [T.WALL]: [220, 212, 196], [T.FLOOR]: [200, 182, 148], [T.GRASS]: [47, 93, 55], [T.PLAZA]: [150, 139, 125],
+    [T.SHOP1]: [192, 80, 77], [T.SHOP2]: [74, 127, 192], [T.SHOP3]: [199, 162, 60], [T.SHOP4]: [74, 160, 122], [T.TREE]: [28, 74, 40],
+    [T.WOOD]: [185, 131, 77], [T.SIDEWALK]: [119, 116, 125], [T.FIELD]: [60, 129, 66],
+    [T.WATER]: [47, 111, 184], [T.COBBLE]: [125, 123, 128], [T.BRICKG]: [166, 90, 70], [T.ROCK]: [110, 112, 118], [T.STONEW]: [150, 153, 162], [T.BRICKW]: [181, 84, 58], [T.BUSH]: [22, 100, 48],
+  };
+  function buildBase() {
     const bc = base.getContext('2d'), img = bc.createImageData(250, 250);
-    const col = {
-      [T.ROAD]: [58, 61, 74], [T.WALL]: [220, 212, 196], [T.FLOOR]: [200, 182, 148], [T.GRASS]: [47, 93, 55], [T.PLAZA]: [150, 139, 125],
-      [T.SHOP1]: [192, 80, 77], [T.SHOP2]: [74, 127, 192], [T.SHOP3]: [199, 162, 60], [T.SHOP4]: [74, 160, 122], [T.TREE]: [28, 74, 40],
-      [T.WOOD]: [185, 131, 77], [T.SIDEWALK]: [119, 116, 125], [T.FIELD]: [60, 129, 66],
-    };
-    for (let i = 0; i < 250 * 250; i++) { const c = col[MAP.tiles[i]] || [0, 0, 0]; img.data[i * 4] = c[0]; img.data[i * 4 + 1] = c[1]; img.data[i * 4 + 2] = c[2]; img.data[i * 4 + 3] = 255; }
+    for (let i = 0; i < 250 * 250; i++) { const c = MINI_COL[MAP.tiles[i]] || [0, 0, 0]; img.data[i * 4] = c[0]; img.data[i * 4 + 1] = c[1]; img.data[i * 4 + 2] = c[2]; img.data[i * 4 + 3] = 255; }
     bc.putImageData(img, 0, 0);
-  })();
+  }
+  buildBase();
+  function applyMap(data) {
+    let map = S.DEFAULT_MAP;
+    if (data) { const r = S.buildCustomMap(data); if (r.ok) map = r.map; }
+    MAP = map; world = S.makeWorld(map); buildBase();
+  }
 
   // ---------- サイズ ----------
   function resize() {
@@ -64,6 +73,7 @@
     resize();
     if (!G.running) { G.running = true; G.lastT = performance.now(); requestAnimationFrame(frame); }
   };
+  Game.setMapData = applyMap;
   Game.stop = function () {
     G.active = false;
     stopAttackRepeat();
@@ -207,7 +217,7 @@
     G.detailIdx = +el.dataset.i; renderDetail();
   });
   function blockInfo() {
-    const bi = S.blockAt(G.me.x, G.me.y);
+    const bi = world.blockAt(G.me.x, G.me.y);
     const owner = bi >= 0 && App.room ? App.room.players.find((p) => p.color === bi) : null;
     return { bi, owner };
   }
@@ -300,7 +310,7 @@
     const meP = App.room && App.room.players.find((z) => z.id === App.you);
     c.fillStyle = meP ? App.colorHex(meP.color) : '#fff'; c.strokeStyle = '#fff'; c.lineWidth = 2;
     c.beginPath(); c.arc(G.me.x * k, G.me.y * k, Math.max(4, 3.4 * k), 0, 7); c.fill(); c.stroke();
-    if (size < 300) { c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 1; c.strokeRect((G.me.x - 24) * k, (G.me.y - 13.5) * k, 48 * k, 27 * k); }
+    if (size < 300) { c.strokeStyle = 'rgba(255,255,255,.8)'; c.lineWidth = 1; c.strokeRect((G.me.x - C.VIEW_W / 2) * k, (G.me.y - C.VIEW_H / 2) * k, C.VIEW_W * k, C.VIEW_H * k); }
   }
 
   // ---------- 入力 ----------
@@ -389,11 +399,13 @@
     [T.GRASS]: ['#2f5d37', '#2c5834', '#326339', '#2e5b36'], [T.TREE]: ['#2f5d37', '#2c5834', '#326339', '#2e5b36'],
     [T.FIELD]: ['#3c8142', '#3a7d40', '#3e8545', '#3b7f42'], [T.FLOOR]: ['#cdb894', '#c9b48f', '#d1bc98', '#cbb690'],
     [T.WOOD]: ['#b9834d', '#b27c47', '#bf8953', '#b68050'],
+    [T.WATER]: ['#2f6fb8', '#2c6bb2', '#3274be', '#2e6db5'], [T.COBBLE]: ['#7d7b80', '#85838a', '#77757b', '#807e84'],
+    [T.BRICKG]: ['#a65a46', '#a05540', '#ac5f4a', '#a3584a'],
   };
-  const ROOF = { [T.SHOP1]: '#c0504d', [T.SHOP2]: '#4a7fc0', [T.SHOP3]: '#c7a23c', [T.SHOP4]: '#4aa07a', [T.WALL]: '#e6dfcf' };
-  const FRONT = { [T.SHOP1]: '#7d2a2a', [T.SHOP2]: '#27487a', [T.SHOP3]: '#7a6218', [T.SHOP4]: '#256146', [T.WALL]: '#a89f8d' };
+  const ROOF = { [T.SHOP1]: '#c0504d', [T.SHOP2]: '#4a7fc0', [T.SHOP3]: '#c7a23c', [T.SHOP4]: '#4aa07a', [T.WALL]: '#e6dfcf', [T.STONEW]: '#9a9da6', [T.BRICKW]: '#b5543a' };
+  const FRONT = { [T.SHOP1]: '#7d2a2a', [T.SHOP2]: '#27487a', [T.SHOP3]: '#7a6218', [T.SHOP4]: '#256146', [T.WALL]: '#a89f8d', [T.STONEW]: '#5f626b', [T.BRICKW]: '#7a3524' };
   const AWN = [['#e8564f', '#fff'], ['#4f8fe8', '#fff'], ['#f0b53a', '#fff'], ['#3fbf8a', '#fff']];
-  const solid = (x, y) => S.isSolidTile(x, y);
+  const solid = (x, y) => world.isSolidTile(x, y);
 
   function shade(hex, f) {
     const n = parseInt(hex.slice(1), 16);
@@ -422,7 +434,7 @@
       let speed = C.WALK;
       if (!me.alive) speed = C.GHOST_SPEED;
       else if (i.dash && (me.stam > 0.05 || me.inf > 0)) speed = C.DASH;
-      S.slide(G.me, i.mx * speed * dt, i.my * speed * dt, C.RADIUS);
+      world.slide(G.me, i.mx * speed * dt, i.my * speed * dt, C.RADIUS);
     }
     const f = 1 - Math.exp(-dt * 16);
     for (const e of G.pl.values()) { e.x += (e.tx - e.x) * f; e.y += (e.ty - e.y) * f; let da = Math.atan2(Math.sin(e.taim - e.aim), Math.cos(e.taim - e.aim)); e.aim += da * f; }
@@ -436,13 +448,15 @@
     ctx.fillStyle = '#05060c'; ctx.fillRect(0, 0, W, H);
     const cx = G.me.x, cy = G.me.y;
     const sx = (x) => (x - cx) * ts + W / 2, sy = (y) => (y - cy) * ts + H / 2;
-    const x0 = Math.floor(cx - 25), x1 = Math.ceil(cx + 25), y0 = Math.floor(cy - 14.5), y1 = Math.ceil(cy + 14.5);
+    const x0 = Math.floor(cx - C.VIEW_W / 2 - 1), x1 = Math.ceil(cx + C.VIEW_W / 2 + 1), y0 = Math.floor(cy - C.VIEW_H / 2 - 1), y1 = Math.ceil(cy + C.VIEW_H / 2 + 1);
     const night = G.ph === 'night';
 
     // --- タイル ---
     for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
       if (tx < 0 || ty < 0 || tx >= 250 || ty >= 250) continue;
-      const t = S.tileAt(tx, ty), px = sx(tx), py = sy(ty);
+      const t0 = world.tileAt(tx, ty), px = sx(tx), py = sy(ty);
+      // 木・岩・ブッシュの下には地面を描く
+      const t = (t0 === T.TREE || t0 === T.ROCK || t0 === T.BUSH) ? (MAP.ground[ty * 250 + tx] || T.GRASS) : t0;
       const hsh = S.hash2(tx, ty, 1);
       if (PAL[t]) { ctx.fillStyle = PAL[t][(hsh * 4) | 0]; ctx.fillRect(px, py, ts + 1, ts + 1); }
       else if (t === T.PLAZA) { ctx.fillStyle = (tx + ty) & 1 ? '#8c8174' : '#968b7d'; ctx.fillRect(px, py, ts + 1, ts + 1); }
@@ -457,10 +471,20 @@
       if (t === T.WOOD) { ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fillRect(px, py + ts - 1, ts, 1); if (tx % 12 === 0) { ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fillRect(px, py, 2, ts); } }
       if (t === T.FIELD && ty % 6 < 3) { ctx.fillStyle = 'rgba(255,255,255,.05)'; ctx.fillRect(px, py, ts + 1, ts + 1); }
       if (t === T.FLOOR) { ctx.fillStyle = 'rgba(0,0,0,.06)'; ctx.fillRect(px, py + ts - 1, ts, 1); ctx.fillRect(px + ts - 1, py, 1, ts); }
-      if (t === T.TREE) { ctx.fillStyle = '#5b3a1e'; ctx.fillRect(px + ts * .42, py + ts * .5, ts * .16, ts * .4); }
+      if (t === T.WATER) { const wv = Math.sin(now / 700 + tx * 0.8 + ty * 0.6); ctx.fillStyle = `rgba(255,255,255,${0.07 + 0.06 * wv})`; ctx.fillRect(px + ts * .1, py + ts * (.35 + .1 * wv), ts * .6, Math.max(1, ts * .07)); }
+      if (t === T.COBBLE) { ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(px + ts * .3, py + ts * .3, ts * .26, 0, 7); ctx.arc(px + ts * .72, py + ts * .68, ts * .24, 0, 7); ctx.stroke(); }
+      if (t === T.BRICKG) { ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fillRect(px, py + ts * .5 - .5, ts, 1); ctx.fillRect(px + (ty & 1 ? ts * .25 : ts * .75), py, 1, ts * .5); ctx.fillRect(px + (ty & 1 ? ts * .75 : ts * .25), py + ts * .5, 1, ts * .5); }
+      if (t === T.STONEW || t === T.BRICKW) { ctx.strokeStyle = 'rgba(0,0,0,.28)'; ctx.lineWidth = 1; ctx.strokeRect(px + .5, py + .5, ts, ts * .5); ctx.strokeRect(px + .5 + (tx & 1 ? ts * .5 : 0), py + ts * .5, ts * .5, ts * .5); }
+      if (t0 === T.TREE) { ctx.fillStyle = '#5b3a1e'; ctx.fillRect(px + ts * .42, py + ts * .5, ts * .16, ts * .4); }
+      if (t0 === T.ROCK) {
+        ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(px + ts * .5, py + ts * .85, ts * .42, ts * .13, 0, 0, 7); ctx.fill();
+        ctx.fillStyle = '#80848c'; ctx.strokeStyle = '#3d4047'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(px + ts * .1, py + ts * .85); ctx.lineTo(px + ts * .05, py + ts * .5); ctx.lineTo(px + ts * .3, py + ts * .15); ctx.lineTo(px + ts * .7, py + ts * .12); ctx.lineTo(px + ts * .95, py + ts * .5); ctx.lineTo(px + ts * .9, py + ts * .85); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,.3)'; ctx.beginPath(); ctx.moveTo(px + ts * .3, py + ts * .2); ctx.lineTo(px + ts * .65, py + ts * .18); ctx.lineTo(px + ts * .5, py + ts * .45); ctx.lineTo(px + ts * .22, py + ts * .5); ctx.fill();
+      }
     }
     // 商店の正面(日よけ・看板・窓・ドア)
-    for (const b of MAP.buildings) {
+    for (const b of (MAP.buildings || [])) {
       if (b.x1 < x0 || b.x0 > x1 || b.y1 < y0 || b.y0 > y1) continue;
       const w = b.x1 - b.x0 + 1, px = sx(b.x0), py = sy(b.y1 - 1);
       const aw = AWN[b.kind];
@@ -560,19 +584,32 @@
 
     // --- 木の葉 ---
     for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
-      if (S.tileAt(tx, ty) !== T.TREE) continue;
+      if (world.tileAt(tx, ty) !== T.TREE) continue;
       const px = sx(tx) + ts / 2, py = sy(ty) + ts * .35;
       ctx.fillStyle = '#1b4a2a'; ctx.beginPath(); ctx.arc(px, py, ts * .95, 0, 7); ctx.fill();
       ctx.fillStyle = '#24603a'; ctx.beginPath(); ctx.arc(px - ts * .2, py - ts * .2, ts * .6, 0, 7); ctx.fill();
       ctx.fillStyle = '#2f7a49'; ctx.beginPath(); ctx.arc(px - ts * .3, py - ts * .3, ts * .28, 0, 7); ctx.fill();
     }
 
+    // --- ブッシュ(中に入ると外から見えない。入っている本人には半透明) ---
+    const inBush = world.isBush(G.me.x, G.me.y);
+    ctx.save(); ctx.globalAlpha = inBush ? 0.55 : 1;
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
+      if (world.tileAt(tx, ty) !== T.BUSH) continue;
+      const px = sx(tx) + ts / 2, py = sy(ty) + ts / 2, hh = S.hash2(tx, ty, 77);
+      ctx.fillStyle = '#16582c'; ctx.beginPath(); ctx.arc(px, py, ts * .66, 0, 7); ctx.fill();
+      ctx.fillStyle = '#1f7a3c'; ctx.beginPath(); ctx.arc(px - ts * .12, py - ts * .1, ts * .5, 0, 7); ctx.fill();
+      ctx.fillStyle = '#2f9a52'; ctx.beginPath(); ctx.arc(px - ts * .22 + hh * ts * .2, py - ts * .22, ts * .2, 0, 7); ctx.fill();
+      if (hh > .8) { ctx.fillStyle = '#ff7a9a'; ctx.beginPath(); ctx.arc(px + ts * .2, py + ts * .15, ts * .07, 0, 7); ctx.fill(); }
+    }
+    ctx.restore();
+
     // --- 攻撃範囲 ---
     if (G.showRange && sm.alive) drawRange(sx, sy, ts);
 
     // --- 夜の暗がり ---
     if (night) {
-      const g = ctx.createRadialGradient(W / 2, H / 2, ts * 5, W / 2, H / 2, ts * 22);
+      const g = ctx.createRadialGradient(W / 2, H / 2, ts * 7, W / 2, H / 2, ts * 29);
       g.addColorStop(0, 'rgba(6,8,34,0.28)'); g.addColorStop(1, 'rgba(3,4,20,0.86)');
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     } else if (G.ph === 'countdown') { ctx.fillStyle = 'rgba(0,0,0,.15)'; ctx.fillRect(0, 0, W, H); }
@@ -679,10 +716,22 @@
     G.fx = G.fx.filter((f) => now - f.t0 < 900);
     for (const f of G.fx) {
       const a = now - f.t0;
-      if (f.k === 'swing' && a < 220) {
-        const t = a / 220, rr = f.r * ts, px = sx(f.x), py = sy(f.y);
-        ctx.save(); ctx.globalAlpha = (1 - t) * .8; ctx.strokeStyle = f.w === 'axe' ? '#ffb0b0' : f.w === 'cross' ? '#fff3a0' : '#fff'; ctx.lineWidth = ts * .2;
-        ctx.beginPath(); ctx.arc(px, py, rr * .75, f.a - 1.0 + t * .6, f.a + 1.0 - (1 - t) * .3); ctx.stroke(); ctx.restore();
+      if (f.k === 'swing' && a < 260) {
+        // 自分から前方へ、弧を描く斬撃を一回飛ばす
+        const t = a / 260, ease = 1 - (1 - t) * (1 - t);
+        const px = sx(f.x), py = sy(f.y), R = f.r * ts * (0.18 + 0.82 * ease);
+        const th = 0.95 - 0.35 * t, thick = ts * (0.95 - 0.55 * t);
+        const col = f.w === 'axe' ? '255,120,120' : f.w === 'cross' ? '255,240,150' : '235,245,255';
+        const ca = Math.cos(f.a), sa = Math.sin(f.a);
+        const p1x = px + Math.cos(f.a - th) * R, p1y = py + Math.sin(f.a - th) * R, p2x = px + Math.cos(f.a + th) * R, p2y = py + Math.sin(f.a + th) * R;
+        const chord = R * Math.cos(th), ro = R + thick / 2, ri = Math.max(chord + 1, R - thick / 2);
+        const co = 2 * ro - chord, ci = 2 * ri - chord;
+        ctx.save(); ctx.globalAlpha = Math.pow(1 - t, 0.8); ctx.fillStyle = `rgba(${col},0.95)`;
+        ctx.shadowColor = `rgba(${col},1)`; ctx.shadowBlur = ts * 0.9;
+        ctx.beginPath(); ctx.moveTo(p1x, p1y);
+        ctx.quadraticCurveTo(px + ca * co, py + sa * co, p2x, p2y);
+        ctx.quadraticCurveTo(px + ca * ci, py + sa * ci, p1x, p1y);
+        ctx.closePath(); ctx.fill(); ctx.restore();
       } else if (f.k === 'shot' && a < 260) {
         const t = a / 260; ctx.save(); ctx.globalAlpha = 1 - t; ctx.lineCap = 'round';
         ctx.strokeStyle = f.w === 'stun' ? '#6ab7ff' : '#fff3c0'; ctx.lineWidth = f.w === 'stun' ? ts * .25 : ts * .12;
@@ -706,11 +755,11 @@
     const w = weaponNow(), px = sx(G.me.x), py = sy(G.me.y);
     ctx.save(); ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
     if (w === 'bow' || w === 'stun') {
-      const len = S.rayLength(G.me.x, G.me.y, G.aim, C.RANGED) * ts, hw = ts * .5;
+      const len = world.rayLength(G.me.x, G.me.y, G.aim, w === 'bow' ? C.BOW_RANGE : C.STUN_RANGE) * ts, hw = ts * .5;
       ctx.translate(px, py); ctx.rotate(G.aim); ctx.fillStyle = w === 'stun' ? 'rgba(106,183,255,.18)' : 'rgba(255,243,192,.16)';
       ctx.fillRect(0, -hw, len, hw * 2); ctx.strokeRect(0, -hw, len, hw * 2);
     } else {
-      const rr = (w ? 2.0 : 1.7) * ts;
+      const rr = (w ? C.MELEE_WEAPON : C.MELEE_FIST) * ts;
       ctx.beginPath(); ctx.moveTo(px, py); ctx.arc(px, py, rr, G.aim - Math.PI / 3, G.aim + Math.PI / 3); ctx.closePath(); ctx.fill(); ctx.stroke();
     }
     ctx.restore();

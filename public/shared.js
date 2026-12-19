@@ -22,17 +22,22 @@
     { id: 'purple', name: '紫', hex: '#8e44d6' },
   ];
 
-  const T = { ROAD: 0, WALL: 1, FLOOR: 2, GRASS: 3, PLAZA: 4, SHOP1: 5, SHOP2: 6, SHOP3: 7, SHOP4: 8, TREE: 9, WOOD: 10, SIDEWALK: 11, FIELD: 12 };
-  const SOLID = new Uint8Array(32);
-  [T.WALL, T.SHOP1, T.SHOP2, T.SHOP3, T.SHOP4, T.TREE].forEach((t) => (SOLID[t] = 1));
+  // SIDEWALK = コンクリート、WOOD = 木の板、SHOP1〜4 = 家/商店の屋根、WALL = 学校の壁
+  const T = { ROAD: 0, WALL: 1, FLOOR: 2, GRASS: 3, PLAZA: 4, SHOP1: 5, SHOP2: 6, SHOP3: 7, SHOP4: 8, TREE: 9, WOOD: 10, SIDEWALK: 11, FIELD: 12, WATER: 13, COBBLE: 14, BRICKG: 15, ROCK: 16, STONEW: 17, BRICKW: 18, BUSH: 19 };
+  const SOLID = new Uint8Array(32); // 歩けない
+  [T.WALL, T.SHOP1, T.SHOP2, T.SHOP3, T.SHOP4, T.TREE, T.WATER, T.ROCK, T.STONEW, T.BRICKW].forEach((t) => (SOLID[t] = 1));
+  const RAYSOLID = SOLID.slice(); // 弾を止める(水の上は弾が通る)
+  RAYSOLID[T.WATER] = 0;
 
   const CONST = {
     HP: 10, STAM: 5, WALK: 5, DASH: 10, RADIUS: 0.35, GHOST_SPEED: 8,
     DASH_COST: 1, REGEN_DELAY: 5, REGEN_RATE: 0.5, // 2秒で1回復
     ZOMBIE: { HP: 2, ATK: 1, SPEED: 3, PER_PLAYER: 15, HIT_CD: 1.0, RANGE: 1.1, AGGRO: 14 },
-    RANGED: 15, MELEE: 1.9, ITEM_MAX: 6, WEAPON_SLOTS: 3,
+    MELEE_FIST: 3.7, MELEE_WEAPON: 4.0, // 近接攻撃の届く距離(旧 1.7 / 2.0 に +2m)
+    BOW_RANGE: 30, STUN_RANGE: 15, // 弓(旧15m +15m) / スタン
+    ITEM_MAX: 6, WEAPON_SLOTS: 3,
     ROLE_TIME: 30, COUNTDOWN: 5, DEALER_RANGE: 3.2, PICKUP_RANGE: 2.2,
-    VIEW_W: 48, VIEW_H: 27,
+    VIEW_W: 64, VIEW_H: 36,
   };
 
   const ITEMS = {
@@ -133,6 +138,11 @@
       if (get(x, y) === T.GRASS && hash2(x, y, 23) < 0.045) set(x, y, T.TREE);
     }
 
+    // ブッシュ(3x3、入ると外から見えない)
+    for (const [bx, by] of [[9, 164], [40, 170], [12, 198], [44, 203], [20, 175]]) {
+      for (let yy = 0; yy < 3; yy++) for (let xx = 0; xx < 3; xx++) set(bx + xx, by + yy, T.BUSH);
+    }
+
     // ---- 商店街 ----
     const hitsAvoid = (x0, y0, x1, y1) => avoidRects.some((r) => !(x1 < r[0] || x0 > r[2] || y1 < r[1] || y0 > r[3]));
     function district(x0, y0, x1, y1, seed) {
@@ -180,37 +190,142 @@
       blocks.push({ ci: i, x: cx - 1, y: cy - 1, cx: cx + 0.5, cy: cy + 0.5 });
     }
 
-    return { W, H, tiles, dealers, blocks, buildings, school: { sch, gym } };
+    const ground = Uint8Array.from(tiles);
+    for (let i = 0; i < ground.length; i++) if (ground[i] === T.TREE || ground[i] === T.BUSH) ground[i] = T.GRASS;
+    return { W, H, tiles, ground, dealers, blocks, buildings, school: { sch, gym }, custom: false, name: '標準マップ' };
   }
 
-  const MAP = buildMap();
+  const DEFAULT_MAP = buildMap();
 
-  function tileAt(x, y) {
-    if (x < 0 || y < 0 || x >= W || y >= H) return T.WALL;
-    return MAP.tiles[y * W + x];
-  }
-  function isSolidTile(x, y) { return SOLID[tileAt(x, y)] === 1; }
-  function collides(x, y, r) {
-    const x0 = Math.floor(x - r), x1 = Math.floor(x + r), y0 = Math.floor(y - r), y1 = Math.floor(y + r);
-    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (isSolidTile(tx, ty)) return true;
-    return false;
-  }
-  function slide(e, dx, dy, r) {
-    const nx = e.x + dx;
-    if (!collides(nx, e.y, r)) e.x = nx;
-    const ny = e.y + dy;
-    if (!collides(e.x, ny, r)) e.y = ny;
-  }
-  function blockAt(x, y) {
-    for (const b of MAP.blocks) if (x >= b.x && x < b.x + 3 && y >= b.y && y < b.y + 3) return b.ci;
-    return -1;
-  }
-  // 壁を考慮した直線の到達距離
-  function rayLength(x, y, ang, maxLen) {
-    const sx = Math.cos(ang), sy = Math.sin(ang);
-    for (let d = 0.25; d <= maxLen; d += 0.25) if (isSolidTile(Math.floor(x + sx * d), Math.floor(y + sy * d))) return d - 0.25;
-    return maxLen;
+  // ---- マップごとの当たり判定(部屋ごとに別のマップを使えるように、worldにまとめる) ----
+  function makeWorld(map) {
+    const mw = map.W, mh = map.H, tiles = map.tiles;
+    const tileAt = (x, y) => (x < 0 || y < 0 || x >= mw || y >= mh ? T.WALL : tiles[y * mw + x]);
+    const isSolidTile = (x, y) => SOLID[tileAt(x, y)] === 1;
+    const isBush = (x, y) => tileAt(Math.floor(x), Math.floor(y)) === T.BUSH;
+    const collides = (x, y, r) => {
+      const x0 = Math.floor(x - r), x1 = Math.floor(x + r), y0 = Math.floor(y - r), y1 = Math.floor(y + r);
+      for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (SOLID[tileAt(tx, ty)] === 1) return true;
+      return false;
+    };
+    const slide = (e, dx, dy, r) => {
+      const nx = e.x + dx;
+      if (!collides(nx, e.y, r)) e.x = nx;
+      const ny = e.y + dy;
+      if (!collides(e.x, ny, r)) e.y = ny;
+    };
+    const blockAt = (x, y) => {
+      for (const b of map.blocks) if (x >= b.x && x < b.x + 3 && y >= b.y && y < b.y + 3) return b.ci;
+      return -1;
+    };
+    const rayLength = (x, y, ang, maxLen) => {
+      const sx = Math.cos(ang), sy = Math.sin(ang);
+      for (let d = 0.25; d <= maxLen; d += 0.25) if (RAYSOLID[tileAt(Math.floor(x + sx * d), Math.floor(y + sy * d))] === 1) return d - 0.25;
+      return maxLen;
+    };
+    return { map, tileAt, isSolidTile, isBush, collides, slide, blockAt, rayLength };
   }
 
-  return { W, H, COLORS, T, SOLID, CONST, ITEMS, WEAPONS, ROLES, MAP, CENTER, PLAZA_R, hash2, tileAt, isSolidTile, collides, slide, blockAt, rayLength };
+  // ---- カスタムマップ ----
+  const GROUND_IDS = [T.GRASS, T.SIDEWALK, T.WATER, T.COBBLE, T.BRICKG, T.WOOD]; // 草/コンクリート/水/丸石/レンガ/木の板
+  const GROUND_OK = new Uint8Array(32);
+  GROUND_IDS.concat([T.PLAZA, T.FLOOR]).forEach((t) => (GROUND_OK[t] = 1));
+  const OBJ_OK = new Uint8Array(32);
+  [T.SHOP1, T.SHOP2, T.SHOP3, T.SHOP4, T.TREE, T.ROCK, T.STONEW, T.BRICKW, T.BUSH, T.WALL].forEach((t) => (OBJ_OK[t] = 1));
+  const EDIT = { SCHOOL_MIN: 12, DEALER_MIN: 3, DEALER_MAX: 10, HOUSE_MIN: 2, BUSH_SIZE: 3 };
+  const BASE = 97; // 'a'
+  const idToChar = (id) => String.fromCharCode(BASE + id);
+
+  function rleEncode(str) {
+    let out = '', i = 0;
+    while (i < str.length) {
+      let j = i;
+      while (j < str.length && str[j] === str[i]) j++;
+      out += str[i] + (j - i).toString(36) + ';';
+      i = j;
+    }
+    return out;
+  }
+  function rleDecode(str, expect) {
+    if (typeof str !== 'string' || str.length > 700000) return null;
+    const parts = str.split(';');
+    const out = [];
+    let total = 0;
+    for (const part of parts) {
+      if (!part) continue;
+      const n = parseInt(part.slice(1), 36);
+      if (!(n > 0)) return null;
+      total += n;
+      if (total > expect) return null;
+      out.push(part[0].repeat(n));
+    }
+    const res = out.join('');
+    return res.length === expect ? res : null;
+  }
+
+  function makeBlocks() {
+    const blocks = [];
+    for (let i = 0; i < 12; i++) {
+      const a = (-90 + i * 30) * Math.PI / 180;
+      const cx = Math.round(CENTER.x + 13.5 * Math.cos(a));
+      const cy = Math.round(CENTER.y + 13.5 * Math.sin(a));
+      blocks.push({ ci: i, x: cx - 1, y: cy - 1, cx: cx + 0.5, cy: cy + 0.5 });
+    }
+    return blocks;
+  }
+  const inPlaza = (x, y) => { const dx = x + 0.5 - CENTER.x, dy = y + 0.5 - CENTER.y; return dx * dx + dy * dy <= PLAZA_R * PLAZA_R; };
+
+  // 保存データ {name, g(地面のRLE), o(障害物のRLE), d:[[x,y],...]} から遊べるマップを作る。検証もここで行う。
+  function buildCustomMap(data) {
+    try {
+      if (!data || typeof data !== 'object') return { ok: false, error: 'マップデータがありません' };
+      const g = rleDecode(data.g, W * H), o = rleDecode(data.o, W * H);
+      if (g === null || o === null) return { ok: false, error: 'マップデータが壊れています' };
+      const ground = new Uint8Array(W * H), tiles = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) {
+        const gi = g.charCodeAt(i) - BASE, oi = o.charCodeAt(i) - BASE;
+        if (!(gi >= 0 && gi < 32 && GROUND_OK[gi])) return { ok: false, error: 'マップデータに不正な地面があります' };
+        if (oi !== 0 && !(oi > 0 && oi < 32 && OBJ_OK[oi])) return { ok: false, error: 'マップデータに不正な障害物があります' };
+        ground[i] = gi; tiles[i] = oi || gi;
+      }
+      // 広場を中央に必ず置く
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (inPlaza(x, y)) { ground[y * W + x] = T.PLAZA; tiles[y * W + x] = T.PLAZA; }
+      // 外周は壁
+      for (let i = 0; i < W; i++) { tiles[i] = T.WALL; tiles[(H - 1) * W + i] = T.WALL; }
+      for (let i = 0; i < H; i++) { tiles[i * W] = T.WALL; tiles[i * W + W - 1] = T.WALL; }
+      // 売人
+      const d = data.d;
+      if (!Array.isArray(d) || d.length < EDIT.DEALER_MIN || d.length > EDIT.DEALER_MAX) return { ok: false, error: `売人は${EDIT.DEALER_MIN}〜${EDIT.DEALER_MAX}体にしてください(いま${Array.isArray(d) ? d.length : 0}体)` };
+      const dealers = [], seen = new Set();
+      for (const q of d) {
+        const x = Array.isArray(q) ? Math.floor(q[0]) : NaN, y = Array.isArray(q) ? Math.floor(q[1]) : NaN;
+        if (!(x > 0 && y > 0 && x < W - 1 && y < H - 1)) return { ok: false, error: '売人の位置が不正です' };
+        if (SOLID[tiles[y * W + x]]) return { ok: false, error: '売人が障害物や水の上にいます' };
+        if (seen.has(y * W + x)) return { ok: false, error: '売人が同じ場所に重なっています' };
+        seen.add(y * W + x);
+        dealers.push({ x: x + 0.5, y: y + 0.5 });
+      }
+      // 広場から歩いて行けるか
+      const reach = new Uint8Array(W * H), stack = [CENTER.y * W + CENTER.x];
+      reach[stack[0]] = 1;
+      while (stack.length) {
+        const c = stack.pop(), cx = c % W, cy = (c / W) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + dx, ny = cy + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const ni = ny * W + nx;
+          if (reach[ni] || SOLID[tiles[ni]]) continue;
+          reach[ni] = 1; stack.push(ni);
+        }
+      }
+      for (const q of dealers) if (!reach[Math.floor(q.y) * W + Math.floor(q.x)]) return { ok: false, error: '広場から歩いて行けない売人がいます(壁や水で囲まれています)' };
+      const name = String(data.name == null ? 'マイマップ' : data.name).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 16) || 'マイマップ';
+      return { ok: true, map: { W, H, tiles, ground, dealers, blocks: makeBlocks(), buildings: [], custom: true, name } };
+    } catch (e) {
+      return { ok: false, error: 'マップデータを読み込めませんでした' };
+    }
+  }
+
+  return { W, H, COLORS, T, SOLID, RAYSOLID, CONST, ITEMS, WEAPONS, ROLES, CENTER, PLAZA_R, EDIT, GROUND_IDS, BASE, idToChar,
+    MAP: DEFAULT_MAP, DEFAULT_MAP, hash2, makeWorld, buildCustomMap, rleEncode, rleDecode, makeBlocks, inPlaza };
 });

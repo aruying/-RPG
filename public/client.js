@@ -103,6 +103,8 @@
       case 'error':
         $('joinErr').textContent = m.text; $('homeMsg').textContent = m.text; break;
       case 'room': onRoom(m); break;
+      case 'mapData': window.Game.setMapData(m.data); break;
+      case 'mapResult': { const el = $('mapErr'); if (el) el.textContent = m.ok ? '' : m.error; break; }
       case 'roles': onRoles(m); break;
       case 'roleProg': $('roleProg').textContent = `${m.done} / ${m.total} 人が完了`; break;
       case 'phase': if (m.phase === 'countdown') { show('game'); window.Game.start(); } break;
@@ -150,6 +152,7 @@
     $('connOverlay').classList.add('hidden');
   };
   $('btnJoin').onclick = () => { $('joinErr').textContent = ''; $('joinCode').value = ''; openModal('modalJoin'); setTimeout(() => $('joinCode').focus(), 50); };
+  $('btnMapEdit').onclick = () => window.Editor.open();
   $('btnRules').onclick = () => { $('rulesBody').innerHTML = rulesHtml(); openModal('modalRules'); };
   $('joinCode').addEventListener('input', () => { $('joinCode').value = $('joinCode').value.replace(/\D/g, '').slice(0, 4); $('joinErr').textContent = ''; });
   $('joinCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnJoinGo').click(); });
@@ -236,6 +239,7 @@
     if (settingsBuilt) return;
     settingsBuilt = true;
     $('settingsBody').innerHTML = `
+      <div class="set-row"><div class="lbl"><span>🗺 マップ</span><span class="val" id="vMap"></span></div><div class="maplist" id="mapList"></div><div class="err" id="mapErr"></div><div class="note" id="nMap"></div></div>
       <div class="set-row"><div class="lbl"><span>☀ 朝の時間</span><span class="val" id="vMorning"></span></div><input type="range" id="sMorning" min="10" max="300" step="5"></div>
       <div class="set-row"><div class="lbl"><span>☾ 夜の時間</span><span class="val" id="vNight"></span></div><input type="range" id="sNight" min="10" max="300" step="5"></div>
       <div class="set-row"><div class="lbl"><span>人狼の人数</span></div><div class="seg" id="sWolves"></div><div class="note" id="nWolves"></div></div>
@@ -245,6 +249,30 @@
     const push = (k, v) => { send({ t: 'settings', s: { [k]: v } }); };
     $('sMorning').addEventListener('input', (e) => { $('vMorning').textContent = fmt(+e.target.value); clearTimeout(t); t = setTimeout(() => push('morning', +e.target.value), 80); });
     $('sNight').addEventListener('input', (e) => { $('vNight').textContent = fmt(+e.target.value); clearTimeout(t); t = setTimeout(() => push('night', +e.target.value), 80); });
+  }
+  function renderMapList(host) {
+    const r = App.room, cur = r.map || { name: '標準マップ', custom: false };
+    $('vMap').textContent = cur.name;
+    const box = $('mapList');
+    if (!host) { box.innerHTML = ''; $('nMap').textContent = 'マップはホストが選びます'; return; }
+    const saved = window.MapStore ? window.MapStore.list() : [];
+    const items = [{ label: '標準マップ(学校と商店街)', custom: false, name: '標準マップ', data: null }]
+      .concat(saved.map((m) => ({ label: m.name, custom: true, name: m.name, data: window.MapStore.toData(m) })));
+    const key = JSON.stringify([cur, items.map((i) => i.name)]);
+    if (box.dataset.key === key) return;
+    box.dataset.key = key; box.innerHTML = '';
+    for (const it of items) {
+      const b = document.createElement('button');
+      const sel = it.custom ? cur.custom && cur.name === it.name : !cur.custom;
+      b.className = 'mapopt' + (sel ? ' on' : '');
+      const cv = document.createElement('canvas'); cv.className = 'mapthumb';
+      if (it.data) window.MapStore.previewData(cv, it.data); else window.MapStore.previewTiles(cv, S.DEFAULT_MAP.tiles, S.DEFAULT_MAP.dealers);
+      const sp = document.createElement('span'); sp.textContent = it.label;
+      b.appendChild(cv); b.appendChild(sp);
+      b.onclick = () => { $('mapErr').textContent = ''; send({ t: 'setMap', map: it.data }); };
+      box.appendChild(b);
+    }
+    $('nMap').textContent = saved.length ? 'ホーム画面の「MAPを作成」で作って保存したマップが、ここに並びます' : 'ホーム画面の「MAPを作成」で作って保存すると、ここで選べるようになります';
   }
   function seg(id, opts, cur, onPick, disabledAll) {
     const el = $(id); el.innerHTML = '';
@@ -264,6 +292,7 @@
       $('vMorning').textContent = fmt(st.morning); $('vNight').textContent = fmt(st.night);
     }
     $('sMorning').disabled = !host; $('sNight').disabled = !host;
+    renderMapList(host);
     const wolves = Math.min(st.wolves, lim.maxWolves), mads = Math.min(st.mads, lim.maxMads);
     seg('sWolves', Array.from({ length: lim.maxWolves }, (_, i) => ({ v: i + 1, label: `${i + 1}人` })), wolves, (v) => send({ t: 'settings', s: { wolves: v } }), !host);
     seg('sMads', Array.from({ length: lim.maxMads + 1 }, (_, i) => ({ v: i, label: `${i}人` })), mads, (v) => send({ t: 'settings', s: { mads: v } }), !host);
@@ -332,12 +361,14 @@
       <h4>ゲームの流れ</h4>
       <p>役職を確認(30秒または全員「完了」)→ 広場の自分のカラーブロックから5秒カウントダウンでスタート → 朝→夜→朝→夜…と続き、どこかの陣営が勝利条件を満たすと終了します。<br>
       夜になると参加人数×15体のゾンビが出現し、朝になると消えます。ゾンビを倒すと60%の確率で1Gが手に入ります。夜から朝に変わるとHPが5回復します。</p>
-      <h4>マップ</h4><p>250×250マスの「学校と商店街」。中央の広場に12色のカラーブロックがあり、売人は四隅と中央にいます。校舎(1階)と体育館には入れますが、商店街の店には入れません。</p>
+      <h4>マップ</h4><p>標準マップは250×250マスの「学校と商店街」。中央の広場に12色のカラーブロックがあり、売人は四隅と中央にいます。校舎(1階)と体育館には入れますが、商店街の店には入れません。<br>
+      ホーム画面の<b>「MAPを作成」</b>で自分だけのマップを作って保存でき、ホストが「ゲーム設定」で選ぶとみんなでそのマップで遊べます。<br>
+      <b>ブッシュ</b>(3×3の茂み)に入ると、同じブッシュに入っている人以外からは見えなくなります。水の上は歩けませんが、矢や攻撃は通ります。</p>
       <h4>アイテム(売人から購入 / 最大6個)</h4><table><tr><th>名前</th><th>値段</th><th>効果</th></tr>${items}</table>
       <h4>武器(最大3つ)</h4><table><tr><th>名前</th><th>値段</th><th>効果</th></tr>${weps}</table>
       <h4>操作</h4>
       <p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移動 / <kbd>Space</kbd> ダッシュ(スタミナ消費)/ <kbd>E</kbd> 持ち物 / <kbd>F</kbd> 売人と取引・アイテムを拾う / <kbd>Q</kbd> 全体マップ<br>
-      <kbd>左クリック</kbd>または<kbd>R</kbd> 攻撃(弓は離した瞬間に発射)/ <kbd>右クリック</kbd>または<kbd>C</kbd> 攻撃範囲の表示ON/OFF / <kbd>TAB</kbd> 名簿 / <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 武器切り替え<br>
+      <kbd>左クリック</kbd>または<kbd>R</kbd> 攻撃(弓は離した瞬間に発射。近接は約4m、弓は30m先まで届きます)/ <kbd>右クリック</kbd>または<kbd>C</kbd> 攻撃範囲の表示ON/OFF / <kbd>TAB</kbd> 名簿 / <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 武器切り替え<br>
       キャラクターはマウスの方向を向き、その方向に攻撃します。持ち物の欄はアイテムを<b>右クリック</b>すると、効果の説明と「使う/捨てる」が出ます。</p>`;
   }
 
