@@ -82,7 +82,7 @@
   }
 
   function goHome(msg) {
-    App.room = null; App.token = null; App.code = null; App.you = null;
+    App.room = null; App.token = null; App.code = null; App.you = null; App.colorEditing = undefined;
     SS.del('wwrpg_session');
     $('connOverlay').classList.add('hidden');
     if (window.Game) window.Game.stop();
@@ -104,6 +104,7 @@
         $('joinErr').textContent = m.text; $('homeMsg').textContent = m.text; break;
       case 'room': onRoom(m); break;
       case 'mapData': window.Game.setMapData(m.data); break;
+      case 'fx': window.Game.onFx(m.fx); break;
       case 'mapResult': { const el = $('mapErr'); if (el) el.textContent = m.ok ? '' : m.error; break; }
       case 'roles': onRoles(m); break;
       case 'roleProg': $('roleProg').textContent = `${m.done} / ${m.total} 人が完了`; break;
@@ -204,7 +205,8 @@
       row.className = 'prow' + (p.id === App.you ? ' me' : '') + (p.connected ? '' : ' off');
       const crown = `<div class="crown">${p.id === r.hostId ? '👑' : ''}</div>`;
       if (p.id === App.you) {
-        row.innerHTML = `${crown}<div class="me-edit"><div class="name-row"><input id="myNameInput" class="text-input" maxlength="10" value="${esc(typed != null ? typed : p.name)}" placeholder="名前"><span class="pcolor">← あなた(名前とイメージカラーを選べます)</span></div><div class="palette" id="palette"></div></div>`;
+        const editing = App.colorEditing !== false;
+        row.innerHTML = `${crown}<div class="me-edit"><div class="name-row"><input id="myNameInput" class="text-input" maxlength="10" value="${esc(typed != null ? typed : p.name)}" placeholder="名前"><button id="myColorBtn" class="colorbtn" title="押すとイメージカラーを変更できます"><span class="swatch" style="background:${colorHex(p.color)}"></span><span>${S.COLORS[p.color].name}</span><span class="pcolor">${editing ? '' : '▼ 変更'}</span></button></div>${editing ? '<div class="palette" id="palette"></div><div class="pal-actions"><span class="pcolor">イメージカラーを選んで「完了」を押してください</span><button id="btnColorDone" class="btn small primary">完了</button></div>' : ''}</div>`;
       } else {
         row.innerHTML = `${crown}<div class="pname">${esc(p.name)}${p.connected ? '' : '(切断中)'}</div><span class="pcolor">${S.COLORS[p.color].name}</span><div class="swatch" style="background:${colorHex(p.color)}"></div>`;
       }
@@ -212,7 +214,10 @@
     }
     // パレット
     const pal = $('palette');
+    const inp = $('myNameInput');
+    $('myColorBtn').onclick = () => { App.colorEditing = App.colorEditing === false; renderLobby(); };
     if (pal) {
+      $('btnColorDone').onclick = () => { App.colorEditing = false; renderLobby(); };
       const me = r.players.find((p) => p.id === App.you);
       const used = new Map(r.players.map((p) => [p.color, p.id]));
       S.COLORS.forEach((c, i) => {
@@ -223,7 +228,8 @@
         d.onclick = () => { if (!takenByOther) send({ t: 'setColor', color: i }); };
         pal.appendChild(d);
       });
-      const inp = $('myNameInput');
+    }
+    if (inp) {
       inp.addEventListener('input', () => {
         clearTimeout(nameTimer);
         nameTimer = setTimeout(() => { const v = inp.value.trim(); if (v) { LS.set('wwrpg_name', v); send({ t: 'setName', name: v }); } }, 350);

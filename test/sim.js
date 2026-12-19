@@ -116,10 +116,13 @@ const run = (r, sec) => { for (let i = 0; i < sec / DT; i++) r.tick(); };
   const c = ps[2], d = ps[3]; c.x = 106; c.y = 130; d.x = 116; d.y = 130; c.aim = 0; d.hp = 10; d.role = 'citizen';
   c.weapons = ['bow', null, null]; c.slot = 0; c.items = [{ id: 'arrow', n: 2 }];
   r.attack(c, 'down', 0); assert.equal(d.alive, true); r.attack(c, 'up', 0); assert.equal(d.alive, false, '弓は離した瞬間に発射'); assert.equal(c.items[0].n, 1);
-  // 弓は30m届く(旧15m+15m)
-  const e = ps[4]; e.x = 125; e.y = 130; e.hp = 10; c.x = 100; c.y = 130; run(r, 1); c.items = [{ id: 'arrow', n: 2 }]; r.attack(c, 'down', 0); r.attack(c, 'up', 0); assert.equal(e.alive, false, '弓は25m先にも届く');
+  // 弓は20mまで届く。幅は0.5マス
+  const e = ps[4]; e.x = 123; e.y = 130; e.hp = 10; c.x = 104; c.y = 130; run(r, 1); c.items = [{ id: 'arrow', n: 6 }]; r.attack(c, 'down', 0); r.attack(c, 'up', 0); assert.equal(e.alive, false, '弓は19m先に届く');
+  const e2 = ps[5]; e2.alive = true; e2.hp = 10; e2.x = 126.5; e2.y = 130; c.x = 104; c.y = 130; run(r, 1); r.attack(c, 'down', 0); r.attack(c, 'up', 0); assert.equal(e2.alive, true, '弓は22m先には届かない');
+  const e3 = ps[5]; e3.x = 118; e3.y = 130.4; c.x = 104; c.y = 130; run(r, 1); r.attack(c, 'down', 0); r.attack(c, 'up', 0); assert.equal(e3.alive, true, '弓の幅は0.5マス(0.4ずれると当たらない)');
+  e3.y = 130.2; run(r, 1); r.attack(c, 'down', 0); r.attack(c, 'up', 0); assert.equal(e3.alive, false, '0.2ずれなら当たる');
   // スタン
-  const f = ps[5]; f.x = 118; f.y = 130; c.x = 106; c.y = 130; e.x = 20; e.y = 20; c.weapons = ['stun', null, null]; run(r, 1.2); r.attack(c, 'down', 0);
+  const f = ps[5]; f.alive = true; f.hp = 10; f.stunUntil = 0; f.x = 118; f.y = 130; c.x = 106; c.y = 130; e.x = 20; e.y = 20; c.weapons = ['stun', null, null]; run(r, 1.2); r.attack(c, 'down', 0);
   assert(f.stunUntil > r.now + 2.5, 'スタン3秒');
   // 十字架 vs 狐(夜無敵でも死ぬ)
   const g = ps[4]; g.role = 'fox'; g.alive = true; g.hp = 10; g.x = 120; g.y = 115;

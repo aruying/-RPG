@@ -318,7 +318,7 @@ class Room {
   }
 
   // 直線攻撃の当たり判定 (最初に当たった対象を返す)
-  rayTarget(p, ang, maxLen) {
+  rayTarget(p, ang, maxLen, halfW) {
     const len = this.world.rayLength(p.x, p.y, ang, maxLen);
     const sx = Math.cos(ang), sy = Math.sin(ang);
     let best = null, bt = len + 1;
@@ -327,7 +327,7 @@ class Room {
       const t = rx * sx + ry * sy;
       if (t < 0 || t > len) return;
       const perp = Math.abs(rx * sy - ry * sx);
-      if (perp <= 0.55 && t < bt) { best = { e, isZ }; bt = t; }
+      if (perp <= halfW && t < bt) { best = { e, isZ }; bt = t; }
     };
     for (const q of this.players.values()) if (q !== p && q.alive) test(q, false);
     for (const z of this.zombies) test(z, true);
@@ -361,15 +361,16 @@ class Room {
   }
 
   fireRay(p, kind) {
-    const { target, len } = this.rayTarget(p, p.aim, kind === 'bow' ? CONST.BOW_RANGE : CONST.STUN_RANGE);
-    this.fx.push({ k: 'shot', w: kind, x1: round2(p.x), y1: round2(p.y), x2: round2(p.x + Math.cos(p.aim) * len), y2: round2(p.y + Math.sin(p.aim) * len) });
+    const bow = kind === 'bow';
+    const { target, len } = this.rayTarget(p, p.aim, bow ? CONST.BOW_RANGE : CONST.STUN_RANGE, bow ? CONST.BOW_HALF_W : CONST.STUN_HALF_W);
+    this.emitFx({ k: 'shot', i: p.id, w: kind, x1: round2(p.x), y1: round2(p.y), x2: round2(p.x + Math.cos(p.aim) * len), y2: round2(p.y + Math.sin(p.aim) * len) });
     if (!target) return;
     const { e, isZ } = target;
     if (kind === 'bow') {
       if (isZ) this.hurtZombie(e, 99, p); else this.damagePlayer(e, 99, p, {});
     } else if (kind === 'stun') {
       if (isZ) e.stunUntil = this.now + 3;
-      else if (!this.isInvincible(e, false)) { e.stunUntil = this.now + 3; e.charging = false; this.fx.push({ k: 'stun', x: round2(e.x), y: round2(e.y) }); }
+      else if (!this.isInvincible(e, false)) { e.stunUntil = this.now + 3; e.charging = false; this.emitFx({ k: 'stun', x: round2(e.x), y: round2(e.y) }); }
     }
   }
 
@@ -377,7 +378,7 @@ class Room {
     const now = this.now;
     const range = w ? CONST.MELEE_WEAPON : CONST.MELEE_FIST;
     p.atkReadyAt = now + (w ? 0.8 : 0.6);
-    this.fx.push({ k: 'swing', x: round2(p.x), y: round2(p.y), a: round2(p.aim), r: range, w: w || 'fist' });
+    this.emitFx({ k: 'swing', i: p.id, x: round2(p.x), y: round2(p.y), a: round2(p.aim), r: range, w: w || 'fist' });
     const t = this.nearestTarget(p, range, 0.5, p.aim);
     if (w === 'axe') {
       // 当たり外れに関わらず一度振ると消える
@@ -399,14 +400,14 @@ class Room {
   damagePlayer(t, dmg, src, opts) {
     if (this.isInvincible(t, opts && opts.bypassFox)) return false;
     t.hp -= dmg;
-    this.fx.push({ k: 'dmg', x: round2(t.x), y: round2(t.y), n: Math.min(dmg, 99) });
+    this.emitFx({ k: 'dmg', x: round2(t.x), y: round2(t.y), n: Math.min(dmg, 99) });
     if (t.hp <= 0) this.kill(t, src);
     return true;
   }
 
   hurtZombie(z, dmg, src) {
     z.hp -= dmg;
-    this.fx.push({ k: 'dmg', x: round2(z.x), y: round2(z.y), n: Math.min(dmg, 99) });
+    this.emitFx({ k: 'dmg', x: round2(z.x), y: round2(z.y), n: Math.min(dmg, 99) });
     if (z.hp <= 0) {
       z.dead = true;
       this.zombies = this.zombies.filter((q) => q !== z);
@@ -493,7 +494,7 @@ class Room {
         if (d <= Z.RANGE) {
           if (now >= z.hitAt) {
             z.hitAt = now + Z.HIT_CD;
-            this.fx.push({ k: 'zhit', x: round2(z.x), y: round2(z.y), a: round2(z.a) });
+            this.emitFx({ k: 'zhit', x: round2(z.x), y: round2(z.y), a: round2(z.a) });
             this.damagePlayer(z.target, Z.ATK, null, {});
           }
           continue;
@@ -661,10 +662,17 @@ class Room {
     p.slot = n;
   }
 
+  // エフェクトはスナップショットを待たず、その場で近くの人に送る(攻撃の見た目を即時にするため)
+  emitFx(f) {
+    for (const p of this.players.values()) {
+      if (!p.connected) continue;
+      if (f.k === 'shot' || (Math.abs(f.x - p.x) <= VX && Math.abs(f.y - p.y) <= VY)) this.send(p, { t: 'fx', fx: [f] });
+    }
+  }
+
   // ---------- スナップショット ----------
   sendSnapshots() {
     const now = this.now;
-    const fxAll = this.fx; this.fx = [];
     for (const p of this.players.values()) {
       if (!p.connected) continue;
       const near = (e) => Math.abs(e.x - p.x) <= VX && Math.abs(e.y - p.y) <= VY;
@@ -692,7 +700,7 @@ class Room {
         z: this.zombies.filter(near).map((z) => ({ i: z.id, x: round2(z.x), y: round2(z.y), a: round2(z.a), hp: z.hp, st: z.stunUntil > now ? 1 : 0 })),
         dr: this.drops.filter(near),
         co: this.corpses.filter(near),
-        fx: fxAll.filter((f) => (f.k === 'shot' ? true : near(f))),
+        fx: [],
       };
       this.send(p, snap);
     }

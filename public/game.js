@@ -143,10 +143,17 @@
     }
     for (const k of [...G.zb.keys()]) if (!zs.has(k)) G.zb.delete(k);
     G.gps = s.gps;
-    const now = performance.now();
-    for (const f of s.fx) { f.t0 = now; G.fx.push(f); }
-    if (G.fx.length > 80) G.fx.splice(0, G.fx.length - 80);
     updateHud();
+  };
+  // サーバーからのエフェクトは、スナップショットを待たずに届く(自分の近接攻撃は押した瞬間に自分で出しているので除く)
+  Game.onFx = function (list) {
+    if (!G.active) return;
+    const now = performance.now();
+    for (const f of list) {
+      if (f.k === 'swing' && f.i === App.you) continue;
+      f.t0 = now; G.fx.push(f);
+    }
+    if (G.fx.length > 80) G.fx.splice(0, G.fx.length - 80);
   };
 
   // ---------- HUD ----------
@@ -318,7 +325,17 @@
   const typing = (e) => e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA');
   const weaponNow = () => (G.snap ? G.snap.me.weapons[G.snap.me.slot] : null);
 
-  function sendAtk(d) { App.send({ t: 'atk', d, aim: G.aim }); }
+  // 近接攻撃は、クリックした瞬間にこちらの画面でも斬撃を出す(サーバーの返事を待たない)
+  function predictSwing() {
+    const s = G.snap; if (!s || !s.me.alive || s.me.stun > 0) return;
+    const w = weaponNow();
+    if (w === 'bow' || w === 'stun') return;
+    const now = performance.now(), cd = w ? 800 : 600;
+    if (now - (G.lastSwingAt || 0) < cd - 40) return;
+    G.lastSwingAt = now;
+    G.fx.push({ k: 'swing', x: G.me.x, y: G.me.y, a: G.aim, r: w ? C.MELEE_WEAPON : C.MELEE_FIST, w: w || 'fist', t0: now, self: 1 });
+  }
+  function sendAtk(d) { if (d === 'down') predictSwing(); App.send({ t: 'atk', d, aim: G.aim }); }
   function stopAttackRepeat() { if (G.atkTimer) { clearInterval(G.atkTimer); G.atkTimer = null; } G.atkSrc.clear(); }
   function atkDown(src) {
     if (!G.active || !G.snap || !G.snap.me.alive || (G.ph !== 'morning' && G.ph !== 'night')) return;
@@ -734,7 +751,7 @@
         ctx.closePath(); ctx.fill(); ctx.restore();
       } else if (f.k === 'shot' && a < 260) {
         const t = a / 260; ctx.save(); ctx.globalAlpha = 1 - t; ctx.lineCap = 'round';
-        ctx.strokeStyle = f.w === 'stun' ? '#6ab7ff' : '#fff3c0'; ctx.lineWidth = f.w === 'stun' ? ts * .25 : ts * .12;
+        ctx.strokeStyle = f.w === 'stun' ? '#6ab7ff' : '#fff3c0'; ctx.lineWidth = f.w === 'stun' ? ts * .25 : ts * .5;
         ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 12;
         ctx.beginPath(); ctx.moveTo(sx(f.x1), sy(f.y1)); ctx.lineTo(sx(f.x2), sy(f.y2)); ctx.stroke();
         if (f.w === 'stun') { ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.beginPath(); const L = Math.hypot(f.x2 - f.x1, f.y2 - f.y1), n = Math.ceil(L * 2), ux = (f.x2 - f.x1) / (L || 1), uy = (f.y2 - f.y1) / (L || 1); ctx.moveTo(sx(f.x1), sy(f.y1)); for (let i = 1; i <= n; i++) { const o = (i & 1 ? 1 : -1) * .25; ctx.lineTo(sx(f.x1 + ux * i * .5 - uy * o), sy(f.y1 + uy * i * .5 + ux * o)); } ctx.stroke(); }
@@ -755,7 +772,7 @@
     const w = weaponNow(), px = sx(G.me.x), py = sy(G.me.y);
     ctx.save(); ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 2; ctx.setLineDash([8, 6]);
     if (w === 'bow' || w === 'stun') {
-      const len = world.rayLength(G.me.x, G.me.y, G.aim, w === 'bow' ? C.BOW_RANGE : C.STUN_RANGE) * ts, hw = ts * .5;
+      const len = world.rayLength(G.me.x, G.me.y, G.aim, w === 'bow' ? C.BOW_RANGE : C.STUN_RANGE) * ts, hw = ts * (w === 'bow' ? C.BOW_HALF_W : C.STUN_HALF_W);
       ctx.translate(px, py); ctx.rotate(G.aim); ctx.fillStyle = w === 'stun' ? 'rgba(106,183,255,.18)' : 'rgba(255,243,192,.16)';
       ctx.fillRect(0, -hw, len, hw * 2); ctx.strokeRect(0, -hw, len, hw * 2);
     } else {
