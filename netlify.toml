@@ -1,0 +1,4 @@
+# Netlify は「画面(public/)」だけを配信します。
+# 対戦用のゲームサーバー(server/)は Render などに置き、public/config.js に URL を書いてください。
+[build]
+  publish = "public"

@@ -1,0 +1,13 @@
+{
+  "name": "werewolf-rpg",
+  "version": "1.0.0",
+  "description": "人狼RPG - 4〜12人で遊べるブラウザ対戦ゲーム",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test:bots": "node test/bots.js"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" },
+  "license": "MIT"
+}

@@ -1,0 +1,9 @@
+# Render.com の Blueprint(無料プランで動きます)
+services:
+  - type: web
+    name: werewolf-rpg
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
