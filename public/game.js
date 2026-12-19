@@ -64,7 +64,7 @@
     if (G.active) return;
     G.active = true; G.snap = null; G.pl.clear(); G.zb.clear(); G.fx = []; G.keys = {}; G.atkSrc.clear(); G.gps = null; G.ghost = false;
     G.slotKey = ''; G.invKey = ''; G.showRange = false;
-    $('fade').className = 'fade'; $('feed').innerHTML = ''; $('toasts').innerHTML = '';
+    $('fade').className = 'fade'; $('toasts').innerHTML = '';
     $('ghostBanner').classList.add('hidden');
     for (const id of ['invPanel', 'shopPanel', 'rosterPanel', 'alivePanel', 'bigMap']) $(id).classList.add('hidden');
     const R = S.ROLES[App.role];
@@ -94,11 +94,6 @@
   Game.banner = function (text, kind) {
     const b = $('banner'); b.textContent = text; b.style.color = kind === 'night' ? '#aab4ff' : '#ffd45e';
     b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
-  };
-  Game.deathFeed = function (m) {
-    const el = document.createElement('div'); el.innerHTML = `<span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${App.colorHex(m.color)};margin-right:6px;border:1px solid #fff"></span>${esc(m.name)} が倒された`;
-    $('feed').appendChild(el); setTimeout(() => el.remove(), 9000);
-    if (!$('rosterPanel').classList.contains('hidden')) renderRoster();
   };
   Game.onDied = function () { G.ghost = true; $('ghostBanner').classList.remove('hidden'); closePanels(); };
   Game.showAlive = function (list) {
@@ -290,8 +285,7 @@
     const r = App.room; if (!r) return;
     const notes = (G.snap && G.snap.me.notes) || {};
     $('rosterPanel').innerHTML = `<h3>プレイヤー名簿</h3>` + r.players.map((p) => {
-      const dead = App.dead.has(p.color);
-      return `<div class="rrow ${dead ? 'dead' : ''}"><div class="swatch" style="background:${App.colorHex(p.color)}"></div><div class="nm">${esc(p.name)}${p.id === App.you ? '(あなた)' : ''}</div>${notes[p.id] ? `<span class="tagres">占い:${notes[p.id]}</span>` : ''}<div class="cn">${S.COLORS[p.color].name}${dead ? ' ✝' : ''}</div></div>`;
+      return `<div class="rrow"><div class="swatch" style="background:${App.colorHex(p.color)}"></div><div class="nm">${esc(p.name)}${p.id === App.you ? '(あなた)' : ''}</div>${notes[p.id] ? `<span class="tagres">占い:${notes[p.id]}</span>` : ''}<div class="cn">${S.COLORS[p.color].name}</div></div>`;
     }).join('');
   }
   function closePanels() { $('invPanel').classList.add('hidden'); closeDetail(); closeShop(); $('bigMap').classList.add('hidden'); }

@@ -32,15 +32,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .moon { position: absolute; right: 12%; top: 9%; width: 160px; height: 160px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fffbe8, #f3e3a5 60%, #d8c070); box-shadow: 0 0 80px 30px rgba(255, 235, 160, .25); opacity: .9; }
 .moon::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 70% 30%, rgba(120,100,40,.25) 0 14px, transparent 15px), radial-gradient(circle at 40% 70%, rgba(120,100,40,.22) 0 20px, transparent 21px); }
 .home-inner { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: 20px; overflow-y: auto; }
-.title-wrap { position: relative; display: flex; align-items: center; justify-content: center; max-width: 94vw; }
-.title-edit { position: absolute; right: -4px; top: 0; font-size: 22px; color: var(--accent); opacity: .85; pointer-events: none; }
-@media (max-height: 760px) { .btn.big { padding: 10px 24px; font-size: 18px; } .home-buttons { gap: 8px; } .title-hint { margin-bottom: 6px; } }
+@media (max-height: 760px) { .btn.big { padding: 10px 24px; font-size: 18px; } .home-buttons { gap: 8px; } }
 .game-title {
-  font: 900 clamp(40px, min(9vw, 12vh), 104px)/1.1 var(--font); letter-spacing: .12em; text-align: center; color: #fff; background: rgba(255,255,255,.05); border: none; border-bottom: 3px dashed rgba(255,255,255,.4); border-radius: 10px 10px 0 0;
+  font: 900 clamp(40px, min(9vw, 12vh), 104px)/1.1 var(--font); letter-spacing: .12em; text-align: center; color: #fff; margin: 0;
   width: min(92vw, 720px); text-shadow: 0 0 30px rgba(255, 110, 70, .55), 0 4px 0 #6b1c2c; transition: border-color .2s;
 }
-.game-title:hover, .game-title:focus { border-bottom-color: var(--accent); background: rgba(255,255,255,.09); outline: none; }
-.title-hint { font-size: 12px; color: var(--muted); margin-top: -4px; margin-bottom: 14px; }
 .home-buttons { display: flex; flex-direction: column; gap: 14px; }
 .home-msg { min-height: 20px; color: #ff9aa8; font-size: 14px; }
 .tiny-link { position: absolute; left: 14px; bottom: 12px; background: none; border: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }

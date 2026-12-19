@@ -300,12 +300,20 @@ class Room {
     if (moving) this.world.slide(p, (m.mx / len) * speed * DT, (m.my / len) * speed * DT, CONST.RADIUS);
   }
 
+  // aからbまでの間に壁・障害物がないか(あれば攻撃は通らない。水の上は通る)
+  hasLine(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+    if (d < 0.5) return true;
+    return this.world.rayLength(a.x, a.y, Math.atan2(dy, dx), d) >= d - 0.01;
+  }
+
   nearestTarget(p, range, arcCos, ang) {
     let best = null, bd = range * range;
     const check = (e, isZ) => {
       const dx = e.x - p.x, dy = e.y - p.y;
       const d2 = dx * dx + dy * dy;
       if (d2 > bd) return;
+      if (!this.hasLine(p, e)) return; // 壁や障害物の向こうには届かない
       if (d2 > 1e-6) {
         const d = Math.sqrt(d2);
         if ((dx * Math.cos(ang) + dy * Math.sin(ang)) / d < arcCos) return;
@@ -429,7 +437,6 @@ class Room {
     if (p.gold > 0) { spill('gold', { amount: p.gold }); p.gold = 0; }
     for (const it of p.items) spill('item', { item: { id: it.id, n: it.n || 1 } });
     p.items = []; p.weapons = [null, null, null];
-    this.broadcast({ t: 'death', name: p.name, color: p.color });
     this.send(p, { t: 'died' });
     this.needWinCheck = true;
   }
@@ -491,7 +498,7 @@ class Room {
         const dx = z.target.x - z.x, dy = z.target.y - z.y;
         const d = Math.hypot(dx, dy);
         z.a = Math.atan2(dy, dx);
-        if (d <= Z.RANGE) {
+        if (d <= Z.RANGE && this.hasLine(z, z.target)) {
           if (now >= z.hitAt) {
             z.hitAt = now + Z.HIT_CD;
             this.emitFx({ k: 'zhit', x: round2(z.x), y: round2(z.y), a: round2(z.a) });

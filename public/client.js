@@ -113,7 +113,6 @@
       case 'banner': window.Game.banner(m.text, m.kind); break;
       case 'toast': window.Game.toast(m.text, m.kind); break;
       case 'gold': window.Game.goldPlus(m.n); break;
-      case 'death': App.dead.add(m.color); window.Game.deathFeed(m); break;
       case 'died': window.Game.onDied(); break;
       case 'aliveList': window.Game.showAlive(m.list); break;
       case 'shop': window.Game.openShop(); break;
@@ -125,7 +124,6 @@
     const prevPhase = App.room && App.room.phase;
     App.room = m; App.you = m.you;
     if (m.phase === 'lobby') {
-      App.dead = new Set();
       if (App.screen !== 'lobby') {
         if (window.Game) window.Game.stop();
         show('lobby');
@@ -138,11 +136,7 @@
   }
 
   // ---------- ホーム ----------
-  const titleEl = $('gameTitle');
-  titleEl.value = LS.get('wwrpg_title', '人狼RPG') || '人狼RPG';
-  document.title = titleEl.value;
-  titleEl.addEventListener('input', () => { LS.set('wwrpg_title', titleEl.value); document.title = titleEl.value || '人狼RPG'; });
-  titleEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') titleEl.blur(); });
+  document.title = '人狼RPG';
 
   const savedName = () => LS.get('wwrpg_name', '');
 

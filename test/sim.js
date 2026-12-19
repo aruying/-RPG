@@ -172,3 +172,23 @@ console.log('ALL PASSED');
   console.log('ok: 自作マップ・ブッシュ');
 }
 console.log('ALL PASSED (maps)');
+
+// ---- 5. 壁越しの攻撃・死亡ログなし ----
+{
+  const { r, logs, ps } = setup(5);
+  r.start(ps[0]); ps.forEach((p) => r.roleDone(p)); r.tick(); run(r, 5.2);
+  ps.forEach((p, i) => { p.x = 20 + i * 30; p.y = 225; p.input = { mx: 0, my: 0, dash: false }; });
+  const a = ps[0], b = ps[1];
+  a.x = 120.5; a.y = 112.5; b.x = 123.5; b.y = 112.5; a.aim = 0; a.weapons = [null, null, null]; a.slot = 0;
+  r.attack(a, 'down', 0); assert.equal(b.hp, 9, '壁がなければ当たる');
+  const keep = r.map.tiles[112 * 250 + 122]; // 間に壁を置く(あとで戻す)
+  r.map.tiles[112 * 250 + 122] = Shared.T.WALL;
+  a.atkReadyAt = 0; run(r, 1); r.attack(a, 'down', 0); assert.equal(b.hp, 9, '壁の向こうには攻撃が届かない');
+  a.weapons = ['axe', null, null]; a.atkReadyAt = 0; r.attack(a, 'down', 0); assert.equal(b.alive, true, '斧でも壁は貫通しない');
+  r.map.tiles[112 * 250 + 122] = keep;
+  assert(!logs.some((l) => l.some((m) => m.t === 'death')), '死亡ログは送られない');
+  r.kill(ps[2], null); r.tick();
+  assert(!logs.some((l) => l.some((m) => m.t === 'death')), '死亡しても死亡ログは送られない');
+  console.log('ok: 壁越し攻撃不可・死亡ログなし');
+}
+console.log('ALL PASSED (walls)');
